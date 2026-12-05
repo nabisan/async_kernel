@@ -320,6 +320,32 @@ fn pipe_close_both_ways() {
 }
 
 #[test]
+fn pipe_writer_sees_the_reader_drop() {
+    let mut sch = sched();
+    let h = sch.handle();
+    let ev = log();
+    let (w, r) = pipe::<u32>(4);
+    let seen = ev.clone();
+    let watcher = h.spawn(async move {
+        w.closed().await;
+        push(&seen, "reader gone");
+        w.write(1)
+    });
+    let dropper = ev.clone();
+    drop(h.spawn(async move {
+        push(&dropper, "dropping");
+        drop(r);
+    }));
+    let got = sch.block_on(watcher);
+    assert_eq!(got, Ok(Err(Closed(1))));
+    assert_eq!(lines(&ev), ["dropping", "reader gone"]);
+
+    let (w, _r) = pipe::<u32>(4);
+    w.close();
+    assert_eq!(sch.block_on(async move { w.closed().await }), Ok(()));
+}
+
+#[test]
 fn bus_order_and_membership() {
     let bus = Bus::<u32>::new();
     let ev = log();

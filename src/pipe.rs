@@ -100,6 +100,13 @@ impl<T> PipeWriter<T> {
     pub fn close(&self) {
         close(&self.0);
     }
+
+    pub fn closed(&self) -> WhenClosed<'_, T> {
+        WhenClosed {
+            state: &self.0,
+            slot: WaitSlot::default(),
+        }
+    }
 }
 
 fn close<T>(state: &RefCell<State<T>>) {
@@ -260,6 +267,39 @@ impl<T> Drop for Pushback<'_, T> {
 impl<T> fmt::Debug for Pushback<'_, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Pushback").finish_non_exhaustive()
+    }
+}
+
+pub struct WhenClosed<'a, T> {
+    state: &'a RefCell<State<T>>,
+    slot: WaitSlot,
+}
+
+impl<T> Future for WhenClosed<'_, T> {
+    type Output = ();
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        let this = &mut *self;
+        let mut st = this.state.borrow_mut();
+        if st.closed || st.read_closed {
+            return Poll::Ready(());
+        }
+        let old = st.pushback.register(&mut this.slot, cx);
+        drop(st);
+        drop(old);
+        Poll::Pending
+    }
+}
+
+impl<T> Drop for WhenClosed<'_, T> {
+    fn drop(&mut self) {
+        cancel(self.state, &mut self.slot, true);
+    }
+}
+
+impl<T> fmt::Debug for WhenClosed<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WhenClosed").finish_non_exhaustive()
     }
 }
 
