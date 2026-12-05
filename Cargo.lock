@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "async_kernel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "time_ns",
  "timing_wheel",

@@ -13,4 +13,4 @@ pub use pipe::{Closed, PipeRead, PipeReadBatch, PipeReader, PipeWriter, Pushback
 pub use scheduler::{Config, Cycle, Handle, Scheduler, Stalled, Task, Yield};
 pub use time::{Elapsed, Interval, NextTick, Sleep, Tick, TimeSource, Timeout};
 pub use timing_wheel::{Config as WheelConfig, LevelBits, Precision, StartError};
-pub use wake::Priority;
+pub use wake::{Priority, WaitSlot, Waiters, Wake, Woken};

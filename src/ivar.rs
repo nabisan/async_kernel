@@ -84,14 +84,12 @@ impl<T: Clone> Future for IvarRead<T> {
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T> {
         let this = &mut *self;
-        let mut st = this.ivar.0.borrow_mut();
-        match &mut *st {
-            State::Full(v) => Poll::Ready(v.clone()),
-            State::Empty(waiters) => {
-                waiters.register(&mut this.slot, cx);
-                Poll::Pending
-            }
-        }
+        let old = match &mut *this.ivar.0.borrow_mut() {
+            State::Full(v) => return Poll::Ready(v.clone()),
+            State::Empty(waiters) => waiters.register(&mut this.slot, cx),
+        };
+        drop(old);
+        Poll::Pending
     }
 }
 

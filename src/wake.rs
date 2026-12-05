@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::fmt;
 use std::mem;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -135,68 +136,79 @@ pub(crate) fn leave() {
     drop(old);
 }
 
-pub(crate) enum Wake {
+enum Kind {
     Local(Rc<Shared>, Arc<TaskWaker>),
     Foreign(Waker),
 }
 
+pub struct Wake(Kind);
+
 impl Wake {
-    pub(crate) fn from_cx(cx: &Context<'_>) -> Wake {
+    pub fn new(cx: &Context<'_>) -> Wake {
         CURRENT.with_borrow(|c| match c {
             Some(c) if cx.waker().will_wake(&c.waker) => {
-                Wake::Local(c.shared.clone(), c.task.clone())
+                Wake(Kind::Local(c.shared.clone(), c.task.clone()))
             }
-            _ => Wake::Foreign(cx.waker().clone()),
+            _ => Wake(Kind::Foreign(cx.waker().clone())),
         })
     }
 
-    pub(crate) fn same(&self, cx: &Context<'_>) -> bool {
-        match self {
-            Wake::Local(_, task) => CURRENT.with_borrow(|c| {
+    pub fn will_wake(&self, cx: &Context<'_>) -> bool {
+        match &self.0 {
+            Kind::Local(_, task) => CURRENT.with_borrow(|c| {
                 c.as_ref()
                     .is_some_and(|c| Arc::ptr_eq(&c.task, task) && cx.waker().will_wake(&c.waker))
             }),
-            Wake::Foreign(w) => w.will_wake(cx.waker()),
+            Kind::Foreign(w) => w.will_wake(cx.waker()),
         }
     }
 
-    pub(crate) fn wake(self) {
-        match self {
-            Wake::Local(shared, task) => {
+    pub fn wake(self) {
+        match self.0 {
+            Kind::Local(shared, task) => {
                 if !task.queued.swap(true, Ordering::AcqRel) {
                     shared.push_ready(task.id, task.priority);
                 }
             }
-            Wake::Foreign(w) => w.wake(),
+            Kind::Foreign(w) => w.wake(),
         }
     }
 }
 
-#[derive(Default)]
-pub(crate) struct Waiters {
+impl fmt::Debug for Wake {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self.0 {
+            Kind::Local(..) => "Wake::Local",
+            Kind::Foreign(_) => "Wake::Foreign",
+        })
+    }
+}
+
+#[derive(Default, Debug)]
+pub struct Waiters {
     epoch: u64,
     list: Vec<Option<Wake>>,
 }
 
 #[derive(Default, Debug)]
-pub(crate) struct WaitSlot(Option<(u64, usize)>);
+pub struct WaitSlot(Option<(u64, usize)>);
 
 impl Waiters {
-    pub(crate) fn register(&mut self, slot: &mut WaitSlot, cx: &Context<'_>) {
+    pub fn register(&mut self, slot: &mut WaitSlot, cx: &Context<'_>) -> Option<Wake> {
         if let Some((epoch, i)) = slot.0
             && epoch == self.epoch
         {
-            match &self.list[i] {
-                Some(w) if w.same(cx) => {}
-                _ => self.list[i] = Some(Wake::from_cx(cx)),
-            }
-            return;
+            return match &self.list[i] {
+                Some(w) if w.will_wake(cx) => None,
+                _ => self.list[i].replace(Wake::new(cx)),
+            };
         }
         slot.0 = Some((self.epoch, self.list.len()));
-        self.list.push(Some(Wake::from_cx(cx)));
+        self.list.push(Some(Wake::new(cx)));
+        None
     }
 
-    pub(crate) fn cancel(&mut self, slot: &mut WaitSlot) -> Option<Wake> {
+    pub fn cancel(&mut self, slot: &mut WaitSlot) -> Option<Wake> {
         let old = match slot.0.take() {
             Some((epoch, i)) if epoch == self.epoch => self.list[i].take(),
             _ => None,
@@ -207,21 +219,31 @@ impl Waiters {
         old
     }
 
-    pub(crate) fn take(&mut self) -> Woken {
+    pub fn is_waiting(&self, slot: &WaitSlot) -> bool {
+        matches!(slot.0, Some((epoch, i)) if epoch == self.epoch && self.list[i].is_some())
+    }
+
+    pub fn take_into(&mut self, out: &mut Vec<Wake>) {
+        self.epoch += 1;
+        out.extend(self.list.drain(..).flatten());
+    }
+
+    pub fn take(&mut self) -> Woken {
         self.epoch += 1;
         Woken(mem::take(&mut self.list))
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.list.iter().all(Option::is_none)
     }
 }
 
 #[must_use]
-pub(crate) struct Woken(Vec<Option<Wake>>);
+#[derive(Debug)]
+pub struct Woken(Vec<Option<Wake>>);
 
 impl Woken {
-    pub(crate) fn wake(self) {
+    pub fn wake(self) {
         for w in self.0.into_iter().flatten() {
             w.wake();
         }

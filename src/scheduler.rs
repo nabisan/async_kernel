@@ -461,8 +461,8 @@ impl<T> Future for Task<T> {
             "Task polled after it returned its value"
         );
         let mut waiter = self.out.waiter.borrow_mut();
-        if !waiter.as_ref().is_some_and(|w| w.same(cx)) {
-            *waiter = Some(Wake::from_cx(cx));
+        if !waiter.as_ref().is_some_and(|w| w.will_wake(cx)) {
+            *waiter = Some(Wake::new(cx));
         }
         Poll::Pending
     }
@@ -489,11 +489,7 @@ impl Future for Yield {
             return Poll::Ready(());
         }
         self.yielded = true;
-        self.shared
-            .state
-            .borrow_mut()
-            .yielders
-            .push(Wake::from_cx(cx));
+        self.shared.state.borrow_mut().yielders.push(Wake::new(cx));
         Poll::Pending
     }
 }

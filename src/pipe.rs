@@ -203,7 +203,9 @@ fn poll_take<T, R>(
             if st.closed {
                 return Poll::Ready(None);
             }
-            st.reader.register(slot, cx);
+            let old = st.reader.register(slot, cx);
+            drop(st);
+            drop(old);
             return Poll::Pending;
         }
         let value = take(&mut st.queue);
@@ -242,7 +244,9 @@ impl<T> Future for Pushback<'_, T> {
         if st.below_budget() {
             return Poll::Ready(());
         }
-        st.pushback.register(&mut this.slot, cx);
+        let old = st.pushback.register(&mut this.slot, cx);
+        drop(st);
+        drop(old);
         Poll::Pending
     }
 }

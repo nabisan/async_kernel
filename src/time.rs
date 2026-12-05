@@ -134,10 +134,10 @@ impl Future for Sleep {
             return Poll::Ready(());
         }
         let old = match this.alarm.map(|a| wheel.get_mut(a)) {
-            Some(Some(w)) if w.same(cx) => None,
-            Some(Some(w)) => Some(mem::replace(w, Wake::from_cx(cx))),
+            Some(Some(w)) if w.will_wake(cx) => None,
+            Some(Some(w)) => Some(mem::replace(w, Wake::new(cx))),
             Some(None) | None => {
-                this.alarm = wheel.add(this.at, Wake::from_cx(cx)).ok();
+                this.alarm = wheel.add(this.at, Wake::new(cx)).ok();
                 None
             }
         };

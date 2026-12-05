@@ -579,3 +579,49 @@ fn deterministic_runs() {
         assert_eq!(a, program(seed));
     }
 }
+
+#[test]
+fn waiters_build_an_outside_primitive() {
+    use async_kernel::{WaitSlot, Waiters, Wake};
+    use std::cell::RefCell;
+    use std::future::poll_fn;
+    use std::rc::Rc;
+    use std::task::Poll;
+
+    let flag = Rc::new(RefCell::new((false, Waiters::default())));
+    let mut s = Scheduler::new(&Config::default(), Time::EPOCH).expect("start");
+    let h = s.handle();
+    let order = Rc::new(RefCell::new(Vec::new()));
+    for i in 0..3 {
+        let (flag, order) = (flag.clone(), order.clone());
+        drop(h.spawn(async move {
+            let mut slot = WaitSlot::default();
+            poll_fn(|cx| {
+                let mut f = flag.borrow_mut();
+                if f.0 && !f.1.is_waiting(&slot) {
+                    return Poll::Ready(());
+                }
+                let old = f.1.register(&mut slot, cx);
+                drop(f);
+                drop(old);
+                Poll::Pending
+            })
+            .await;
+            order.borrow_mut().push(i);
+        }));
+    }
+    s.run_cycle(Time::EPOCH);
+    assert!(order.borrow().is_empty());
+    let mut woken: Vec<Wake> = Vec::new();
+    {
+        let mut f = flag.borrow_mut();
+        f.0 = true;
+        f.1.take_into(&mut woken);
+        assert!(f.1.is_empty());
+    }
+    for w in woken.drain(..) {
+        w.wake();
+    }
+    s.run_cycle(Time::EPOCH);
+    assert_eq!(*order.borrow(), [0, 1, 2]);
+}
