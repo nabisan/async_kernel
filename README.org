@@ -1,0 +1,12 @@
+#+OPTIONS: ^:nil
+
+async_kernel: single-threaded deterministic scheduler with timers, Ivar, pipe and Bus.
+
+Architectures: x86_64, arm64.
+
+#+begin_src sh
+make check
+make bench
+#+end_src
+
+MIT, see LICENSE.
