@@ -1,6 +1,8 @@
 #+OPTIONS: ^:nil
 
-async_kernel: single-threaded deterministic scheduler with timers, Ivar, pipe and Bus.
+async_kernel: Single-threaded deterministic scheduler.
+
+Timers, Ivar, pipe and Bus on one thread.
 
 Architectures: x86_64, arm64.
 
